@@ -3,6 +3,7 @@
 import axios from "axios";
 import { CACHE_KEYS, CACHE_TTL, withCache } from "@/shared/cache/redis";
 import type { PlatformProfile, SubmissionData } from "@/shared/types";
+import { countSolvedTopics, uniqueAcceptedProblems } from "./topics";
 
 // ─── Deep Codeforces Analytics Type ───────────────────────────────────────────
 
@@ -35,10 +36,7 @@ export async function fetchCodeforcesProfile(username: string): Promise<Platform
     CACHE_TTL.MEDIUM,
     async () => {
       try {
-        const [infoRes] = await Promise.all([
-          axios.get(`${CF_BASE}/user.info?handles=${username}`, { timeout: 10000 }),
-          axios.get(`${CF_BASE}/user.rating?handle=${username}`, { timeout: 10000 }),
-        ]);
+        const infoRes = await axios.get(`${CF_BASE}/user.info?handles=${encodeURIComponent(username)}`, { timeout: 10000 });
 
         const user = infoRes.data?.result?.[0];
         if (!user) return null;
@@ -50,7 +48,7 @@ export async function fetchCodeforcesProfile(username: string): Promise<Platform
           rating: user.rating,
           rank: user.rank,
           avatarUrl: user.titlePhoto,
-          profileUrl: `https://codeforces.com/profile/${username}`,
+          profileUrl: `https://codeforces.com/profile/${encodeURIComponent(username)}`,
         } satisfies PlatformProfile;
       } catch {
         return null;
@@ -69,7 +67,7 @@ export async function fetchCodeforcesSubmissions(
     async () => {
       try {
         const res = await axios.get(
-          `${CF_BASE}/user.status?handle=${username}&count=${count}`,
+          `${CF_BASE}/user.status?handle=${encodeURIComponent(username)}&count=${count}`,
           { timeout: 15000 }
         );
         const submissions = res.data?.result ?? [];
@@ -95,21 +93,12 @@ export async function fetchCodeforcesTopics(username: string): Promise<Record<st
     async () => {
       try {
         const res = await axios.get(
-          `${CF_BASE}/user.status?handle=${username}&count=1000`,
+          `${CF_BASE}/user.status?handle=${encodeURIComponent(username)}&count=1000`,
           { timeout: 15000 }
         );
         const submissions: any[] = res.data?.result ?? [];
 
-        const accepted = submissions.filter((s) => s.verdict === "OK");
-        const topicCount: Record<string, number> = {};
-
-        for (const sub of accepted) {
-          const tags: string[] = sub.problem?.tags ?? [];
-          for (const tag of tags) {
-            topicCount[tag] = (topicCount[tag] ?? 0) + 1;
-          }
-        }
-        return topicCount;
+        return countSolvedTopics(submissions);
       } catch {
         return {};
       }
@@ -124,7 +113,7 @@ export async function fetchCodeforcesRatingHistory(username: string) {
     async () => {
       try {
         const res = await axios.get(
-          `${CF_BASE}/user.rating?handle=${username}`,
+          `${CF_BASE}/user.rating?handle=${encodeURIComponent(username)}`,
           { timeout: 10000 }
         );
         return (res.data?.result ?? []).map((r: any) => ({
@@ -162,22 +151,13 @@ export async function fetchCodeforcesAnalytics(username: string): Promise<CFAnal
     async () => {
       try {
         const res = await axios.get(
-          `${CF_BASE}/user.status?handle=${username}&count=2000`,
+          `${CF_BASE}/user.status?handle=${encodeURIComponent(username)}&count=2000`,
           { timeout: 20000 }
         );
         const submissions: any[] = res.data?.result ?? [];
 
         // Deduplicate: one accepted entry per unique problem
-        const seen = new Set<string>();
-        const accepted: any[] = [];
-        for (const sub of submissions) {
-          if (sub.verdict !== "OK") continue;
-          const key = `${sub.problem.contestId ?? "?"}-${sub.problem.index}`;
-          if (!seen.has(key)) {
-            seen.add(key);
-            accepted.push(sub);
-          }
-        }
+        const accepted = uniqueAcceptedProblems(submissions);
 
         const ratingDistribution: Record<number, number> = {};
         const topicRatingSums: Record<string, number> = {};
