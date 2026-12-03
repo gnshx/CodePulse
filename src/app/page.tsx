@@ -59,10 +59,10 @@ const PLATFORMS = [
 ];
 
 const STATS = [
-  { value: "10K+", label: "Problems Tracked" },
-  { value: "4", label: "Connected Platforms" },
+  { value: "Live", label: "Practice Insights" },
+  { value: "2", label: "Integrated Platforms" },
   { value: "AI", label: "Intelligence Engine" },
-  { value: "Free", label: "Forever for Coders" },
+  { value: "You", label: "Personal Roadmap" },
 ];
 
 export default async function LandingPage() {

@@ -1,5 +1,7 @@
 # ⚡ CodePulse
 
+**Portfolio audit:** [Codeforces analytics correction, verification and limits](docs/JTP_EVALUATION.md). The local branch passed focused tests and a Next build; no real-user adoption or performance claim was added.
+
 ### Competitive Programming Intelligence Platform
 
 > **Connect. Analyze. Improve.**
