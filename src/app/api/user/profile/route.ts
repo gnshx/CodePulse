@@ -1,3 +1,4 @@
+import { checkRateLimit } from "@/shared/cache/rate-limit";
 import { NextResponse } from "next/server";
 import { auth } from "@/modules/auth/config";
 import { profileUpdateSchema } from "@/modules/auth/validation";
@@ -20,6 +21,11 @@ export async function POST(req: Request) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const limit = await checkRateLimit("profileWrite", session.user.id);
+  if (!limit.allowed) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429, headers: { "Retry-After": String(limit.retryAfter) } });
   }
 
   try {

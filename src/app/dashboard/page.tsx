@@ -181,24 +181,14 @@ async function StatsGrid({
 
 async function DifficultyBreakdown({
   userId,
-  data,
 }: {
   userId: string;
   data: AllData;
 }) {
   const analytics = await getAnalytics(userId);
-  const { lc } = data;
-
-  let easy = analytics?.easySolved ?? 0;
-  let medium = analytics?.mediumSolved ?? 0;
-  let hard = analytics?.hardSolved ?? 0;
-
-  if (!analytics && lc) {
-    const total = lc.totalSolved ?? 0;
-    easy = Math.round(total * 0.4);
-    medium = Math.round(total * 0.45);
-    hard = total - easy - medium;
-  }
+  const easy = analytics?.easySolved ?? 0;
+  const medium = analytics?.mediumSolved ?? 0;
+  const hard = analytics?.hardSolved ?? 0;
 
   const total = easy + medium + hard;
   const items = [

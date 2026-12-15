@@ -1,9 +1,10 @@
+import { checkRateLimit } from "@/shared/cache/rate-limit";
 import { redirect } from "next/navigation";
 import { auth } from "@/modules/auth/config";
 import { prisma } from "@/shared/db/client";
 import { revalidatePath } from "next/cache";
 import { triggerPlatformSync } from "@/modules/sync/service";
-import { CACHE_KEYS, redis } from "@/shared/cache/redis";
+import { CACHE_KEYS, invalidateCache } from "@/shared/cache/redis";
 import { Save } from "lucide-react";
 
 async function updateProfile(formData: FormData) {
@@ -12,6 +13,9 @@ async function updateProfile(formData: FormData) {
   if (!session?.user?.id) {
     throw new Error("Unauthorized");
   }
+
+  const limit = await checkRateLimit("profileWrite", session.user.id);
+  if (!limit.allowed) throw new Error("Too many profile updates. Try again shortly.");
 
   const value = (name: string) => String(formData.get(name) ?? "").trim() || null;
   const leetcodeUsername = value("leetcodeUsername");
@@ -45,9 +49,7 @@ async function updateProfile(formData: FormData) {
   revalidatePath("/dashboard/roadmap");
   revalidatePath("/dashboard/goals");
   revalidatePath("/dashboard/ai-coach");
-  if (redis) {
-    await redis.del(CACHE_KEYS.aiCoach(session.user.id));
-  }
+  await invalidateCache(CACHE_KEYS.aiCoach(session.user.id), CACHE_KEYS.userAnalytics(session.user.id), CACHE_KEYS.recommendations(session.user.id));
 
   if (leetcodeUsername || codeforcesUsername) {
     await triggerPlatformSync(session.user.id).catch(() => undefined);

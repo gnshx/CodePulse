@@ -1,5 +1,5 @@
 import { prisma } from "@/shared/db/client";
-import { CACHE_KEYS, CACHE_TTL, withCache, redis } from "@/shared/cache/redis";
+import { CACHE_KEYS, CACHE_TTL, withCache, invalidateCache } from "@/shared/cache/redis";
 import type { AnalyticsSummary } from "@/shared/types";
 
 // ─────────────────────────────────────────────
@@ -47,8 +47,11 @@ export async function computeAnalytics(userId: string): Promise<AnalyticsSummary
 
   // ── Topic mastery ──
   const topicCounts: Record<string, number> = {};
+  const countedTopicProblems = new Set<string>();
   for (const sub of accepted) {
-    for (const topic of sub.problem.topics) {
+    if (countedTopicProblems.has(sub.problemId)) continue;
+    countedTopicProblems.add(sub.problemId);
+    for (const topic of new Set(sub.problem.topics)) {
       topicCounts[topic] = (topicCounts[topic] ?? 0) + 1;
     }
   }
@@ -95,10 +98,12 @@ export async function computeAnalytics(userId: string): Promise<AnalyticsSummary
 
   // ── Platform stats ──
   const platformStats: Record<string, { solved: number; rating?: number }> = {};
+  const countedPlatformProblems = new Set<string>();
   for (const sub of accepted) {
     const p = sub.problem.platform;
     if (!platformStats[p]) platformStats[p] = { solved: 0 };
-    if (!seenProblems.has(`${p}:${sub.problemId}`)) {
+    if (!countedPlatformProblems.has(sub.problemId)) {
+      countedPlatformProblems.add(sub.problemId);
       platformStats[p].solved++;
     }
   }
@@ -107,7 +112,9 @@ export async function computeAnalytics(userId: string): Promise<AnalyticsSummary
     if (!platformStats[rating.platform]) {
       platformStats[rating.platform] = { solved: 0 };
     }
-    platformStats[rating.platform].rating = rating.rating;
+    if (platformStats[rating.platform].rating === undefined) {
+      platformStats[rating.platform].rating = rating.rating;
+    }
   }
 
   const summary: AnalyticsSummary = {
@@ -161,9 +168,7 @@ export async function computeAnalytics(userId: string): Promise<AnalyticsSummary
   });
 
   // Invalidate cache
-  if (redis) {
-    await redis.del(CACHE_KEYS.userAnalytics(userId));
-  }
+  await invalidateCache(CACHE_KEYS.userAnalytics(userId));
 
   return summary;
 }

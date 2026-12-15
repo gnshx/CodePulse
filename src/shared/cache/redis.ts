@@ -65,3 +65,13 @@ export async function withCache<T>(
 
   return result;
 }
+
+/** Cache invalidation is best-effort; a committed database write must not be reported as failed. */
+export async function invalidateCache(...keys: string[]): Promise<void> {
+  if (!redis || keys.length === 0) return;
+  try {
+    await redis.del(...keys);
+  } catch {
+    console.warn("[cache] invalidation failed; entries will expire by TTL");
+  }
+}
