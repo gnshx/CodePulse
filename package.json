@@ -8,6 +8,8 @@
     "postinstall": "prisma generate",
     "start": "next start",
     "lint": "eslint",
+    "test": "DATABASE_URL=postgresql://unit:unit@localhost:5432/unit node --import ./tests/alias-loader.mjs --experimental-strip-types --test tests/codeforces-topics.test.mjs tests/unit-hardening.test.mjs",
+    "test:integration": "node --import ./tests/alias-loader.mjs --experimental-strip-types --test tests/pg-integration.test.mjs",
     "test:analytics": "node --experimental-strip-types --test tests/codeforces-topics.test.mjs"
   },
   "dependencies": {

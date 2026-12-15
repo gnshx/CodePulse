@@ -4,6 +4,11 @@ import axios from "axios";
 import { CACHE_KEYS, CACHE_TTL, withCache } from "@/shared/cache/redis";
 import type { PlatformProfile, SubmissionData } from "@/shared/types";
 import { countSolvedTopics, uniqueAcceptedProblems } from "./topics";
+import {
+  isValidSubmissionDate,
+  type NormalizedRatingInput,
+  type NormalizedSubmissionInput,
+} from "@/modules/sync/ingestion";
 
 // ─── Deep Codeforces Analytics Type ───────────────────────────────────────────
 
@@ -55,6 +60,112 @@ export async function fetchCodeforcesProfile(username: string): Promise<Platform
       }
     }
   );
+}
+
+export async function fetchCodeforcesSubmissionsForIngestion(
+  username: string,
+  count = 500
+): Promise<NormalizedSubmissionInput[]> {
+  const res = await axios.get(
+    `${CF_BASE}/user.status?handle=${encodeURIComponent(username)}&count=${count}`,
+    { timeout: 15000 }
+  );
+
+  if (res.data?.status !== "OK" || !Array.isArray(res.data?.result)) {
+    throw new Error(`Invalid Codeforces user.status payload for ${username}`);
+  }
+
+  const normalizedHandle = username.trim().toLowerCase();
+  const results: NormalizedSubmissionInput[] = [];
+
+  for (const s of res.data.result) {
+    const extId = s?.id !== undefined && s?.id !== null ? String(s.id).trim() : "";
+    const prob = s?.problem;
+    const index = typeof prob?.index === "string" ? prob.index.trim() : "";
+    const name = typeof prob?.name === "string" ? prob.name.trim() : "";
+    const contestId = typeof prob?.contestId === "number" ? prob.contestId : undefined;
+    const problemsetName = typeof prob?.problemsetName === "string" ? prob.problemsetName.trim() : "";
+    const problemPlatformId = contestId !== undefined && index
+      ? `${contestId}${index}`
+      : problemsetName && index
+        ? `${problemsetName}:${index}`
+        : "";
+
+    const tsSeconds = Number(s?.creationTimeSeconds);
+    const submittedAt = new Date(tsSeconds * 1000);
+
+    if (!extId || !problemPlatformId || !name || !Number.isFinite(tsSeconds) || !isValidSubmissionDate(submittedAt)) {
+      continue;
+    }
+
+    const topics = Array.isArray(prob?.tags)
+      ? prob.tags.filter((t: unknown): t is string => typeof t === "string" && t.trim().length > 0)
+      : [];
+
+    const url = contestId !== undefined
+      ? `https://codeforces.com/contest/${contestId}/problem/${encodeURIComponent(index)}`
+      : `https://codeforces.com/problemsets/acmsguru/problem/99999/${encodeURIComponent(index)}`;
+
+    results.push({
+      externalSubmissionId: extId,
+      platform: "CODEFORCES",
+      platformUsername: normalizedHandle,
+      status: s.verdict === "OK" ? "Accepted" : String(s.verdict || "Unknown"),
+      language: typeof s.programmingLanguage === "string" ? s.programmingLanguage : undefined,
+      runtime: typeof s.timeConsumedMillis === "number" ? s.timeConsumedMillis : undefined,
+      memory: typeof s.memoryConsumedBytes === "number" ? Math.round(s.memoryConsumedBytes / 1024) : undefined,
+      submittedAt,
+      problem: {
+        platformId: problemPlatformId,
+        platform: "CODEFORCES",
+        title: name,
+        slug: problemPlatformId.toLowerCase(),
+        topics,
+        url,
+      },
+    });
+  }
+
+  return results;
+}
+
+export async function fetchCodeforcesRatingHistoryForIngestion(
+  username: string
+): Promise<NormalizedRatingInput[]> {
+  const res = await axios.get(
+    `${CF_BASE}/user.rating?handle=${encodeURIComponent(username)}`,
+    { timeout: 10000 }
+  );
+
+  if (res.data?.status !== "OK" || !Array.isArray(res.data?.result)) {
+    throw new Error(`Invalid Codeforces user.rating payload for ${username}`);
+  }
+
+  const normalizedHandle = username.trim().toLowerCase();
+  const results: NormalizedRatingInput[] = [];
+
+  for (const r of res.data.result) {
+    const contestId = r?.contestId !== undefined && r?.contestId !== null ? String(r.contestId).trim() : "";
+    const rating = Number(r?.newRating);
+    const tsSeconds = Number(r?.ratingUpdateTimeSeconds);
+    const recordedAt = new Date(tsSeconds * 1000);
+
+    if (!contestId || !Number.isFinite(rating) || !Number.isFinite(tsSeconds) || !isValidSubmissionDate(recordedAt)) {
+      continue;
+    }
+
+    results.push({
+      platform: "CODEFORCES",
+      platformUsername: normalizedHandle,
+      contestId,
+      contestName: typeof r?.contestName === "string" ? r.contestName : undefined,
+      rating,
+      rank: typeof r?.rank === "number" ? r.rank : undefined,
+      recordedAt,
+    });
+  }
+
+  return results;
 }
 
 export async function fetchCodeforcesSubmissions(

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { signIn } from "@/modules/auth/config";
 import { hashPassword } from "@/modules/auth/password";
 import { credentialsSchema, registrationSchema } from "@/modules/auth/validation";
+import { checkRateLimit } from "@/shared/cache/rate-limit";
 import { prisma } from "@/shared/db/client";
 
 function loginError(message: string, mode: "signin" | "signup" = "signup") {
@@ -18,6 +19,11 @@ export async function signInWithPassword(formData: FormData) {
 
   if (!parsed.success) {
     redirect(loginError("Incorrect username, email, or password.", "signin"));
+  }
+
+  const limit = await checkRateLimit("authSignIn", parsed.data.identifier.toLowerCase());
+  if (!limit.allowed) {
+    redirect(loginError(`Too many sign-in attempts. Try again in ${limit.retryAfter}s.`, "signin"));
   }
 
   try {
@@ -56,6 +62,10 @@ export async function registerWithPassword(formData: FormData) {
   }
 
   const { username, email, password } = parsed.data;
+  const limit = await checkRateLimit("authRegister", email.toLowerCase());
+  if (!limit.allowed) {
+    redirect(loginError(`Too many registration attempts. Try again in ${limit.retryAfter}s.`));
+  }
   const existingUser = await prisma.user.findFirst({
     where: { OR: [{ email }, { username }] },
     select: { id: true },

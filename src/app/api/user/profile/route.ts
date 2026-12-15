@@ -1,4 +1,5 @@
 import { checkRateLimit } from "@/shared/cache/rate-limit";
+import { CACHE_KEYS, invalidateCache, invalidateVersionedCache } from "@/shared/cache/redis";
 import { NextResponse } from "next/server";
 import { auth } from "@/modules/auth/config";
 import { profileUpdateSchema } from "@/modules/auth/validation";
@@ -74,6 +75,17 @@ export async function POST(req: Request) {
         isPublic,
       },
     });
+
+    await Promise.all([
+      invalidateCache(
+        CACHE_KEYS.aiCoach(session.user.id),
+        CACHE_KEYS.recommendations(session.user.id)
+      ),
+      invalidateVersionedCache(
+        CACHE_KEYS.userAnalyticsVersion(session.user.id),
+        [CACHE_KEYS.userAnalytics(session.user.id)]
+      ),
+    ]);
 
     return NextResponse.json({ profile });
   } catch {

@@ -689,39 +689,45 @@ public/
 ## Installation
 
 ```bash
-git clone https://github.com/gnshx/YOUR_REPOSITORY_NAME.git
-cd YOUR_REPOSITORY_NAME
-npm install
+git clone https://github.com/gnshx/CodePulse.git
+cd CodePulse
+npm ci
 ```
 
-Create `.env`:
+Create `.env` (no secrets committed; copy from `.env.example` if present):
 
 ```env
+# Required
 DATABASE_URL="postgresql://USER:PASSWORD@localhost:5432/codepulse"
-
 AUTH_SECRET="your-long-random-secret"
 AUTH_URL="http://localhost:3000"
 NEXTAUTH_URL="http://localhost:3000"
 NEXT_PUBLIC_APP_URL="http://localhost:3000"
 
+# Optional DB pooling / Auth
+PG_POOL_MAX="10"
+AUTH_TRUST_HOST="true"
+
+# Optional OAuth Providers
 AUTH_GOOGLE_ID=""
 AUTH_GOOGLE_SECRET=""
-
 AUTH_GITHUB_ID=""
 AUTH_GITHUB_SECRET=""
 
+# Optional Upstash Redis (caching & distributed rate limiting)
 UPSTASH_REDIS_REST_URL=""
 UPSTASH_REDIS_REST_TOKEN=""
 
+# Optional AI Coach & Inngest Background Jobs
 OPENAI_API_KEY=""
-
 INNGEST_EVENT_KEY=""
 INNGEST_SIGNING_KEY=""
 ```
 
-Run database migrations:
+Run database migrations and generate Prisma Client:
 
 ```bash
+npx prisma validate
 npx prisma migrate deploy
 npx prisma generate
 ```
@@ -740,13 +746,17 @@ npx inngest-cli@latest dev
 
 ---
 
-# 🧪 Validation
+# 🧪 Validation & Testing
 
 ```bash
 npm run lint
 npx tsc --noEmit
+npm test
+DATABASE_URL="postgresql://postgres:postgres@localhost:5439/codepulse_test" npm run test:integration
 npm run build
 ```
+
+For a deep-dive technical reference and 50 interview Q&As grounded in this codebase, see [docs/INTERVIEW_PREPARATION.md](docs/INTERVIEW_PREPARATION.md).
 
 ---
 

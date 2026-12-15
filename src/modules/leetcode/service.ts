@@ -3,6 +3,7 @@
 import axios from "axios";
 import { CACHE_KEYS, CACHE_TTL, withCache } from "@/shared/cache/redis";
 import type { PlatformProfile, SubmissionData } from "@/shared/types";
+import { isValidSubmissionDate, type NormalizedSubmissionInput } from "@/modules/sync/ingestion";
 
 const LEETCODE_GRAPHQL = "https://leetcode.com/graphql";
 
@@ -125,17 +126,65 @@ export async function fetchLeetCodeSubmissions(
   limit = 100
 ): Promise<SubmissionData[]> {
   try {
-    const data = await graphql<any>(SUBMISSIONS_QUERY, { username, limit });
-    const submissions = data?.recentAcSubmissionList ?? [];
-
-    return submissions.map((s: any) => ({
-      platformId: s.id,
+    const normalized = await fetchLeetCodeSubmissionsForIngestion(username, limit);
+    return normalized.map((s) => ({
+      platformId: s.externalSubmissionId,
       platform: "LEETCODE" as const,
-      status: "Accepted",
-      language: s.lang,
-      submittedAt: new Date(Number(s.timestamp) * 1000),
+      status: s.status,
+      language: s.language,
+      submittedAt: s.submittedAt,
     }));
   } catch {
     return [];
   }
+}
+
+/**
+ * Fetches recent accepted submissions from LeetCode's public GraphQL endpoint for persistence.
+ *
+ * API limitation: `recentAcSubmissionList` only returns a limited recent window of
+ * *accepted* submissions (typically up to ~20 items) and omits failed attempts,
+ * problem difficulty, and per-problem topic tags. We never fabricate missing metadata.
+ * Throws on upstream errors so Inngest retries can handle transient failures.
+ */
+export async function fetchLeetCodeSubmissionsForIngestion(
+  username: string,
+  limit = 100
+): Promise<NormalizedSubmissionInput[]> {
+  const data = await graphql<any>(SUBMISSIONS_QUERY, { username, limit });
+  if (!data || !Array.isArray(data.recentAcSubmissionList)) {
+    throw new Error(`Invalid LeetCode submissions payload for ${username}`);
+  }
+
+  const results: NormalizedSubmissionInput[] = [];
+  for (const s of data.recentAcSubmissionList) {
+    const extId = s?.id !== undefined && s?.id !== null ? String(s.id).trim() : "";
+    const slug = typeof s?.titleSlug === "string" ? s.titleSlug.trim() : "";
+    const title = typeof s?.title === "string" ? s.title.trim() : "";
+    const tsSeconds = Number(s?.timestamp);
+    const submittedAt = new Date(tsSeconds * 1000);
+
+    if (!extId || !slug || !title || !Number.isFinite(tsSeconds) || !isValidSubmissionDate(submittedAt)) {
+      continue;
+    }
+
+    results.push({
+      externalSubmissionId: extId,
+      platform: "LEETCODE",
+      platformUsername: username.trim().toLowerCase(),
+      status: "Accepted",
+      language: typeof s?.lang === "string" ? s.lang : undefined,
+      submittedAt,
+      problem: {
+        platformId: slug,
+        platform: "LEETCODE",
+        title,
+        slug,
+        topics: [],
+        url: `https://leetcode.com/problems/${slug}/`,
+      },
+    });
+  }
+
+  return results;
 }

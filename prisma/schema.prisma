@@ -140,20 +140,25 @@ model Problem {
 }
 
 model Submission {
-  id          String   @id @default(cuid())
-  profileId   String
-  problemId   String
-  status      String   // "Accepted", "Wrong Answer", etc.
-  language    String?
-  runtime     Int?     // ms
-  memory      Int?     // KB
-  submittedAt DateTime
-  createdAt   DateTime @default(now())
+  id                   String    @id @default(cuid())
+  profileId            String
+  problemId            String
+  platform             Platform?
+  platformUsername     String?
+  externalSubmissionId String?
+  status               String    // "Accepted", "Wrong Answer", etc.
+  language             String?
+  runtime              Int?      // ms
+  memory               Int?      // KB
+  submittedAt          DateTime
+  createdAt            DateTime  @default(now())
 
   profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
   problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
 
+  @@unique([profileId, platform, externalSubmissionId])
   @@index([profileId, submittedAt])
+  @@index([profileId, platform, platformUsername])
   @@index([problemId])
   @@map("submissions")
 }
@@ -163,18 +168,21 @@ model Submission {
 // ─────────────────────────────────────────────
 
 model Rating {
-  id          String   @id @default(cuid())
-  profileId   String
-  platform    Platform
-  rating      Int
-  rank        Int?
-  contestName String?
-  contestId   String?
-  recordedAt  DateTime
-  createdAt   DateTime @default(now())
+  id               String   @id @default(cuid())
+  profileId        String
+  platform         Platform
+  platformUsername String?
+  rating           Int
+  rank             Int?
+  contestName      String?
+  contestId        String?
+  recordedAt       DateTime
+  createdAt        DateTime @default(now())
 
   profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
 
+  @@unique([profileId, platform, contestId])
+  @@index([profileId, platform, recordedAt])
   @@map("ratings")
 }
 
@@ -284,13 +292,15 @@ model Achievement {
 // ─────────────────────────────────────────────
 
 model RefreshLog {
-  id        String   @id @default(cuid())
-  userId    String
-  platform  Platform
-  status    String   // "pending", "success", "failed"
-  message   String?
-  startedAt DateTime @default(now())
-  endedAt   DateTime?
+  id              String    @id @default(cuid())
+  executionId     String?   @unique
+  userId          String
+  platform        Platform
+  status          String    // "pending", "success", "partial", "failed"
+  message         String?
+  platformResults Json?
+  startedAt       DateTime  @default(now())
+  endedAt         DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

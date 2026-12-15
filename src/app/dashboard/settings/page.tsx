@@ -4,7 +4,7 @@ import { auth } from "@/modules/auth/config";
 import { prisma } from "@/shared/db/client";
 import { revalidatePath } from "next/cache";
 import { triggerPlatformSync } from "@/modules/sync/service";
-import { CACHE_KEYS, invalidateCache } from "@/shared/cache/redis";
+import { CACHE_KEYS, invalidateCache, invalidateVersionedCache } from "@/shared/cache/redis";
 import { Save } from "lucide-react";
 
 async function updateProfile(formData: FormData) {
@@ -49,7 +49,10 @@ async function updateProfile(formData: FormData) {
   revalidatePath("/dashboard/roadmap");
   revalidatePath("/dashboard/goals");
   revalidatePath("/dashboard/ai-coach");
-  await invalidateCache(CACHE_KEYS.aiCoach(session.user.id), CACHE_KEYS.userAnalytics(session.user.id), CACHE_KEYS.recommendations(session.user.id));
+  await Promise.all([
+    invalidateCache(CACHE_KEYS.aiCoach(session.user.id), CACHE_KEYS.recommendations(session.user.id)),
+    invalidateVersionedCache(CACHE_KEYS.userAnalyticsVersion(session.user.id), [CACHE_KEYS.userAnalytics(session.user.id)]),
+  ]);
 
   if (leetcodeUsername || codeforcesUsername) {
     await triggerPlatformSync(session.user.id).catch(() => undefined);

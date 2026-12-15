@@ -6,6 +6,7 @@ import { PrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "@/shared/db/client";
 import { verifyPassword } from "@/modules/auth/password";
 import { credentialsSchema } from "@/modules/auth/validation";
+import { checkRateLimit } from "@/shared/cache/rate-limit";
 
 const oneDay = 60 * 60 * 24;
 
@@ -70,6 +71,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!parsed.success) return null;
 
         const identifier = parsed.data.identifier.toLowerCase();
+        const limit = await checkRateLimit("authSignIn", `cred:${identifier}`);
+        if (!limit.allowed) return null;
+
         const user = await prisma.user.findFirst({
           where: {
             OR: [{ email: identifier }, { username: identifier }],

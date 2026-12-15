@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { checkRateLimit } from "@/shared/cache/rate-limit";
 import { withCache, CACHE_KEYS, CACHE_TTL } from "@/shared/cache/redis";
 import type { AnalyticsSummary } from "@/shared/types";
 
@@ -45,6 +46,10 @@ export async function generateAICoachInsights(
     CACHE_KEYS.aiCoach(userId),
     CACHE_TTL.DAY,
     async () => {
+      const limit = await checkRateLimit("aiCoach", userId);
+      if (!limit.allowed) {
+        return fallbackResponse;
+      }
       try {
         const openai = new OpenAI({ apiKey });
 
