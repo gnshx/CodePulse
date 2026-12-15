@@ -100,86 +100,63 @@ export async function persistPlatformSubmissions(
     }
   }
 
+  const platform = validSubmissions[0].problem.platform;
+  const problemInputs = Array.from(uniqueProblems.values());
+
   await db.$transaction(
     async (tx) => {
+      // 1. Bulk-insert new problems in a single round-trip (idempotent via unique constraint)
+      await tx.problem.createMany({
+        data: problemInputs.map((p) => ({
+          platformId: p.platformId,
+          platform: p.platform,
+          title: p.title,
+          slug: p.slug,
+          difficulty: p.difficulty,
+          topics: p.topics,
+          url: p.url,
+        })),
+        skipDuplicates: true,
+      });
+
+      // 2. Fetch all problem IDs for this batch in a single query
+      const existingProblems = await tx.problem.findMany({
+        where: {
+          platform,
+          platformId: { in: problemInputs.map((p) => p.platformId) },
+        },
+        select: { id: true, platformId: true, platform: true },
+      });
+
       const problemIdByKey = new Map<string, string>();
-
-      for (const [pKey, problem] of uniqueProblems.entries()) {
-        const existingProblem = await tx.problem.findUnique({
-          where: {
-            platformId_platform: {
-              platformId: problem.platformId,
-              platform: problem.platform,
-            },
-          },
-          select: { id: true, topics: true, difficulty: true },
-        });
-
-        const upserted = existingProblem
-          ? await tx.problem.update({
-              where: { id: existingProblem.id },
-              data: {
-                title: problem.title,
-                slug: problem.slug,
-                url: problem.url,
-                // Preserve richer existing metadata if incoming payload lacks it
-                difficulty: problem.difficulty ?? existingProblem.difficulty,
-                topics: problem.topics.length > 0 ? problem.topics : existingProblem.topics,
-              },
-              select: { id: true },
-            })
-          : await tx.problem.create({
-              data: {
-                platformId: problem.platformId,
-                platform: problem.platform,
-                title: problem.title,
-                slug: problem.slug,
-                difficulty: problem.difficulty,
-                topics: problem.topics,
-                url: problem.url,
-              },
-              select: { id: true },
-            });
-
-        problemIdByKey.set(pKey, upserted.id);
+      for (const p of existingProblems) {
+        problemIdByKey.set(`${p.platform}:${p.platformId}`, p.id);
       }
 
-      for (const sub of validSubmissions) {
-        const pKey = `${sub.problem.platform}:${sub.problem.platformId}`;
-        const problemId = problemIdByKey.get(pKey);
-        if (!problemId) continue;
-
-        const normalizedUser = normalizeHandle(sub.platformUsername);
-
-        await tx.submission.upsert({
-          where: {
-            profileId_platform_externalSubmissionId: {
-              profileId,
-              platform: sub.platform,
-              externalSubmissionId: sub.externalSubmissionId,
-            },
-          },
-          update: {
-            problemId,
-            platformUsername: normalizedUser,
-            status: sub.status,
-            language: sub.language ?? null,
-            runtime: sub.runtime ?? null,
-            memory: sub.memory ?? null,
-            submittedAt: sub.submittedAt,
-          },
-          create: {
+      // 3. Bulk-insert submissions idempotently via (profileId, platform, externalSubmissionId)
+      const submissionRows = validSubmissions
+        .map((sub) => {
+          const problemId = problemIdByKey.get(`${sub.problem.platform}:${sub.problem.platformId}`);
+          if (!problemId) return null;
+          return {
             profileId,
             problemId,
             platform: sub.platform,
-            platformUsername: normalizedUser,
+            platformUsername: normalizeHandle(sub.platformUsername),
             externalSubmissionId: sub.externalSubmissionId,
             status: sub.status,
             language: sub.language ?? null,
             runtime: sub.runtime ?? null,
             memory: sub.memory ?? null,
             submittedAt: sub.submittedAt,
-          },
+          };
+        })
+        .filter((row): row is NonNullable<typeof row> => row !== null);
+
+      if (submissionRows.length > 0) {
+        await tx.submission.createMany({
+          data: submissionRows,
+          skipDuplicates: true,
         });
       }
     },
@@ -281,44 +258,25 @@ export async function persistPlatformRatings(
 ): Promise<number> {
   if (ratings.length === 0) return 0;
 
-  let persisted = 0;
-  await db.$transaction(async (tx) => {
-    for (const r of ratings) {
-      if (!r.contestId?.trim() || !isValidSubmissionDate(r.recordedAt) || !Number.isFinite(r.rating)) {
-        continue;
-      }
+  const validRatings = ratings
+    .filter((r) => r.contestId?.trim() && isValidSubmissionDate(r.recordedAt) && Number.isFinite(r.rating))
+    .map((r) => ({
+      profileId,
+      platform: r.platform,
+      platformUsername: normalizeHandle(r.platformUsername),
+      contestId: r.contestId,
+      contestName: r.contestName ?? null,
+      rating: Math.round(r.rating),
+      rank: r.rank ?? null,
+      recordedAt: r.recordedAt,
+    }));
 
-      const normalizedUser = normalizeHandle(r.platformUsername);
+  if (validRatings.length === 0) return 0;
 
-      await tx.rating.upsert({
-        where: {
-          profileId_platform_contestId: {
-            profileId,
-            platform: r.platform,
-            contestId: r.contestId,
-          },
-        },
-        update: {
-          platformUsername: normalizedUser,
-          rating: Math.round(r.rating),
-          rank: r.rank ?? null,
-          contestName: r.contestName ?? null,
-          recordedAt: r.recordedAt,
-        },
-        create: {
-          profileId,
-          platform: r.platform,
-          platformUsername: normalizedUser,
-          contestId: r.contestId,
-          contestName: r.contestName ?? null,
-          rating: Math.round(r.rating),
-          rank: r.rank ?? null,
-          recordedAt: r.recordedAt,
-        },
-      });
-      persisted++;
-    }
+  const result = await db.rating.createMany({
+    data: validRatings,
+    skipDuplicates: true,
   });
 
-  return persisted;
+  return result.count;
 }
