@@ -24,7 +24,7 @@ export default async function AICoachPage() {
     motivationalNote: "Once your account data is available, your plan will be tailored to it.",
   };
 
-  if (process.env.OPENAI_API_KEY && analytics) {
+  if ((process.env.LOCAL_AI_BASE_URL || process.env.OPENAI_API_KEY) && analytics) {
     try {
       coachReport = await generateAICoachInsights(userId, analytics, session?.user?.name ?? undefined);
     } catch {}
