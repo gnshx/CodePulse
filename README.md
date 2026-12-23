@@ -819,6 +819,16 @@ LOCAL_AI_MODEL="codepulse-coach-qwen25-3b-v2"
 LOCAL_AI_API_KEY="local-codepulse"
 ```
 
+### Measured Concurrency & Recommended Limit (RTX 3060 12 GB, BF16 Merged)
+Measured with `serve_coach.py` (`GEN_LOCK` serialized queue, `6.5 GB` / `12 GB` VRAM — zero OOM risk):
+- **Roadmap selector (`max_tokens=120`):**
+  - `1` concurrent: `1/1 OK`, **`0.99s`** wall
+  - `2` concurrent: `2/2 OK`, **`1.22s`** wall (`0.82s–1.22s`)
+  - `4` concurrent: `4/4 OK`, **`1.89s`** wall (`0.82s–1.89s`)
+- **Full AI Coach plan (`max_tokens=600`):** ~`7.8s` / request (~`7` plans/min, cached **24h** in Redis per user).
+- **Recommended limit:** **`max 4` concurrent requests** queued on the GPU server (safe ceiling for a single RTX 3060).
+
+
 
 ### **[🚀 Try CodePulse](https://code-pulse-ojlk.vercel.app/)**
 
