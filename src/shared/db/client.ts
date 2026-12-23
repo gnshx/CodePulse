@@ -13,6 +13,9 @@ function normalizeConnectionString(rawUrl?: string) {
   const match = rawUrl.match(/^(postgresql:\/\/[^:]+:)(.*)(@[^@]+:\d+\/.*)$/);
   if (match) {
     const [, prefix, password, suffix] = match;
+    if (!password.includes("@") && /%[0-9a-fA-F]{2}/.test(password)) {
+      return rawUrl;
+    }
     return `${prefix}${encodeURIComponent(password)}${suffix}`;
   }
   return rawUrl;

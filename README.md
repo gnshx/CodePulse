@@ -798,6 +798,28 @@ npm run build
 
 # 🌐 Live Demo
 
+---
+
+# 🤖 RAG + Fine-Tuned Local AI Coach (`Qwen2.5-3B` v2 LoRA)
+
+CodePulse supports **both** a self-hosted fine-tuned model (preferred when a GPU endpoint is configured) and automatic fallback to OpenAI (`gpt-4o-mini`):
+
+- **AI Coach (`src/modules/ai/service.ts`)** — grounds prompts in a real Codeforces `Verified Practice Pool` (`src/modules/ai/cf_problems_curated.json`) so the model never hallucinates problem IDs.
+- **Personalized Roadmap (`src/modules/recommendations/service.ts`)** — uses the same model switch to choose the learner's 3 focus topics.
+- **Download our fine-tuned 3B LoRA adapter (public on Hugging Face):**
+  https://huggingface.co/gnshx/codepulse-coach-qwen25-3b-v2-lora
+- **Datasets, training scripts & full benchmark report:**
+  https://github.com/gnshx/dsa-coach-SFT
+
+### Switch Between Local GPU Model & OpenAI
+Set these in `.env.local` to use the local GPU model (leave unset to use `OPENAI_API_KEY`):
+```env
+LOCAL_AI_BASE_URL="http://127.0.0.1:8009/v1"
+LOCAL_AI_MODEL="codepulse-coach-qwen25-3b-v2"
+LOCAL_AI_API_KEY="local-codepulse"
+```
+
+
 ### **[🚀 Try CodePulse](https://code-pulse-ojlk.vercel.app/)**
 
 ---

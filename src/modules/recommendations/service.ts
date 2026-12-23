@@ -89,16 +89,36 @@ function configuredOpenAIKey() {
   return key && !key.startsWith("sk-...") ? key : undefined;
 }
 
-async function chooseTopicsWithAI(userName: string | null, analytics: AnalyticsSummary | null): Promise<string[]> {
+function getRoadmapAIConfig(): { baseURL?: string; apiKey: string; model: string } | null {
+  const localBase = process.env.LOCAL_AI_BASE_URL?.trim();
+  if (localBase) {
+    return {
+      baseURL: localBase,
+      apiKey: process.env.LOCAL_AI_API_KEY?.trim() || "local-codepulse",
+      model: process.env.LOCAL_AI_MODEL?.trim() || "codepulse-coach-qwen25-3b-v2",
+    };
+  }
   const apiKey = configuredOpenAIKey();
-  if (!apiKey) return [...FALLBACK_TOPICS];
+  if (apiKey) {
+    return { apiKey, model: "gpt-4o-mini" };
+  }
+  return null;
+}
+
+async function chooseTopicsWithAI(userName: string | null, analytics: AnalyticsSummary | null): Promise<string[]> {
+  const cfg = getRoadmapAIConfig();
+  if (!cfg) return [...FALLBACK_TOPICS];
 
   const weakTopics = analytics?.weakTopics.filter((topic) => roadmapTopics.includes(topic)) ?? [];
   try {
-    const completion = await new OpenAI({ apiKey }).chat.completions.create({
-      model: "gpt-4o-mini",
-      response_format: { type: "json_object" },
-      temperature: 0.45,
+    const client = new OpenAI({
+      apiKey: cfg.apiKey,
+      ...(cfg.baseURL ? { baseURL: cfg.baseURL } : {}),
+    });
+    const completion = await client.chat.completions.create({
+      model: cfg.model,
+      temperature: cfg.baseURL ? 0.0 : 0.45,
+      max_tokens: 120,
       messages: [
         { role: "system", content: "You create beginner-friendly NeetCode-style study plans. Return JSON only." },
         { role: "user", content: `Choose exactly three focus topics for ${userName ?? "this learner"}. Available topics: ${roadmapTopics.join(", ")}. Solved: ${analytics?.totalSolved ?? 0}; weak topics: ${weakTopics.join(", ") || "none"}. New learners need foundations before advanced topics. Return {"topics":["topic 1","topic 2","topic 3"]}.` },
